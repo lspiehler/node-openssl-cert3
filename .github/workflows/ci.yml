@@ -70,6 +70,11 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
+      # Go's verifier checks the certificates cert3 issues (test/verifiers.test.ts)
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.5
+          cache: false
       - name: OpenSSL 3.5
         run: |
           $ErrorActionPreference = 'Stop'
@@ -89,6 +94,7 @@ jobs:
         run: |
           node --version
           openssl version
+          go version
       - run: npm ci
       - run: npm run typecheck
       - run: npm test

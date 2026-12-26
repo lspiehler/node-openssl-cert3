@@ -45,7 +45,7 @@ before(async () => {
     })
   ).certificate;
   if (hasGo) {
-    goVerify = join(scratch, 'verify');
+    goVerify = join(scratch, process.platform === 'win32' ? 'verify.exe' : 'verify');
     await run('go', ['build', '-o', goVerify, join(import.meta.dirname, 'verify', 'main.go')], {
       env: { ...process.env, GO111MODULE: 'off' },
     });
