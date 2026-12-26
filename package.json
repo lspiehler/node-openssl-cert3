@@ -1,0 +1,57 @@
+{
+  "name": "node-openssl-cert3",
+  "version": "0.2.0",
+  "description": "OpenSSL-native X.509 toolkit for Node.js: X.509-shaped options, typed errors and replayable recipes (successor to node-openssl-cert2)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint src",
+    "format": "prettier --write src test scripts",
+    "format:check": "prettier --check src test scripts",
+    "test": "node --test \"src/**/*.test.ts\" \"test/**/*.test.ts\"",
+    "prepare": "npm run build",
+    "prepublishOnly": "node --test src/public-types.test.ts && npm run build && node scripts/check-pack.mjs"
+  },
+  "engines": {
+    "node": ">=24.11"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lspiehler/node-openssl-cert3.git"
+  },
+  "homepage": "https://github.com/lspiehler/node-openssl-cert3#readme",
+  "bugs": "https://github.com/lspiehler/node-openssl-cert3/issues",
+  "keywords": [
+    "x509",
+    "openssl",
+    "certificate",
+    "csr",
+    "crl",
+    "pki"
+  ],
+  "author": "Lyas Spiehler",
+  "license": "MIT",
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.0",
+    "eslint": "10.11.0",
+    "globals": "17.12.0",
+    "node-openssl-cert2": "0.7.46",
+    "prettier": "3.9.9",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.71.0"
+  },
+  "dependencies": {
+    "node-pki-schema": "0.3.0"
+  }
+}

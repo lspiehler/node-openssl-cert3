@@ -1,0 +1,25 @@
+# Changelog
+
+Before 1.0 a minor release can hold breaking changes, and they are marked here. The README says which unions grow
+without that being a breaking change.
+
+## 0.2.0, 2026-12-26
+
+The first version on npm, under the MIT licence. It needs Node.js 24.11 and OpenSSL 3.5, or later.
+
+- Keys: `key.generate` and `key.publicKey`. OpenSSL gets a private key only encrypted with a one-time passphrase
+  ([ADR 0002](docs/adr/0002-private-keys-reach-openssl-encrypted.md))
+- CSRs: `csr.create`
+- Certificates: `certificate.sign` for a CSR and `certificate.selfSign` ([ADR 0003](docs/adr/0003-signing-with-req.md)),
+  with the CA constraints and RSA-PSS ([ADR 0004](docs/adr/0004-ca-constraints-and-rsa-pss.md))
+- CRLs: `crl.create`, with partitioned and delta CRLs ([ADR 0006](docs/adr/0006-crls-with-openssl-ca.md))
+- Reading: `certificate.parse` and `csr.parse` ([ADR 0008](docs/adr/0008-openssl-reader.md)), and raw forms, so what
+  they give signs again ([ADR 0007](docs/adr/0007-raw-forms.md))
+- The option types and checks come from [node-pki-schema](https://github.com/lspiehler/node-pki-schema), which
+  node-pki-signer2 shares, and what an application needs of it is exported here too
+  ([ADR 0005](docs/adr/0005-options-and-checks-from-node-pki-schema.md))
+
+## 0.1.0, not on npm
+
+- `createOpenSSL` with the version check, `run` with its working folder, timeout and concurrency limit, `Cert3Error` and
+  its codes, and recipes ([ADR 0001](docs/adr/0001-openssl-native-with-recipes.md))
