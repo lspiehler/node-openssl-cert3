@@ -1,6 +1,8 @@
 import {
+  EXTENSION_OIDS,
   extensionName,
   findExtension,
+  type CertificatePolicy,
   type Extension,
   type ExtensionName,
   type ExtensionTarget,
@@ -9,6 +11,7 @@ import {
   type Subject,
 } from 'node-pki-schema';
 import { defaultCritical, orderExtensions as order, type OrderedExtension } from 'node-pki-schema/internal';
+import { extensionValue } from './encode.ts';
 import { Cert3Error } from './errors.ts';
 import type { Config } from './config.ts';
 import { writeAccess, writePoints } from './locations.ts';
@@ -80,7 +83,9 @@ export function writeExtensions(
         lines.push(`authorityKeyIdentifier = ${critical}${authorityKeyIdentifier(extension.keyIdentifier)}`);
         return;
       case 'certificatePolicies':
-        lines.push(`certificatePolicies = ${critical}${writePolicies(config, extension.policies)}`);
+        lines.push(
+          `certificatePolicies = ${critical}${hasBmpNotice(extension.policies) ? derValue(extensionValue({ ...extension, critical: false })) : writePolicies(config, extension.policies)}`,
+        );
         return;
       case 'crlDistributionPoints':
         lines.push(
@@ -109,6 +114,15 @@ export function writeExtensions(
       }
       case 'inhibitAnyPolicy':
         lines.push(`inhibitAnyPolicy = ${critical}${extension.skipCerts}`);
+        return;
+      // OpenSSL's config has no syntax of its own for these but noCheck, so all are written as der (ADR 0009)
+      case 'microsoftTemplateName':
+      case 'microsoftTemplateInformation':
+      case 'microsoftApplicationPolicies':
+      case 'microsoftSid':
+      case 'ocspNoCheck':
+      case 'signedCertificateTimestamps':
+        lines.push(`${EXTENSION_OIDS[extension.name]} = ${critical}${derValue(namedValue(extension))}`);
         return;
     }
   });
@@ -144,6 +158,34 @@ function refuseDroppedKeyIdentifier(
 export function customExtension({ oid, critical, der }: { oid: string; critical: boolean; der: string }): string {
   return `${oid} = ${critical ? 'critical,' : ''}${derValue(der)}`;
 }
+
+type WrittenAsDer = Extract<
+  Extension,
+  {
+    name:
+      | 'microsoftTemplateName'
+      | 'microsoftTemplateInformation'
+      | 'microsoftApplicationPolicies'
+      | 'microsoftSid'
+      | 'ocspNoCheck'
+      | 'signedCertificateTimestamps';
+  }
+>;
+
+/** The value of an extension OpenSSL has no config syntax for, written as the reader writes it to check a typed form */
+const namedValue = (extension: WrittenAsDer): string =>
+  extension.name === 'microsoftTemplateName'
+    ? extensionValue({ ...extension, critical: false, encoding: extension.encoding ?? 'bmp' })
+    : extensionValue({ ...extension, critical: false });
+
+/**
+ * Whether a policy notice is a BMPString. OpenSSL's config takes 'BMP:' before a notice's text and then puts the
+ * text's UTF-8 octets in the BMPString as they are, so policies with one are written as der
+ */
+const hasBmpNotice = (policies: readonly CertificatePolicy[]): boolean =>
+  policies.some(({ qualifiers = [] }) =>
+    qualifiers.some((qualifier) => 'userNotice' in qualifier && qualifier.userNotice.encoding === 'bmp'),
+  );
 
 /** Hex as the value of a config line: OpenSSL writes the bytes as they are */
 export function derValue(hex: string): string {

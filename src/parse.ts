@@ -356,7 +356,11 @@ const STRING_ENCODINGS = new Map(
 );
 
 /** The attribute's value as text, when it is the only copy with one value of a string type, and its check takes it */
-function textAttribute(attributes: Attribute[], oid: string, check: (value: string) => void): string | undefined {
+function textAttribute(
+  attributes: Attribute[],
+  oid: string,
+  check: (value: string) => void,
+): { value: string; encoding: ParsedEncoding } | undefined {
   const copies = attributes.filter((attribute) => attribute.oid === oid);
   const value = copies.length === 1 && copies[0]?.values.length === 1 ? copies[0].values[0] : undefined;
   const encoding = value?.tagClass === 0 && !value.constructed ? STRING_ENCODINGS.get(value.tag) : undefined;
@@ -364,7 +368,7 @@ function textAttribute(attributes: Attribute[], oid: string, check: (value: stri
   try {
     const text = readStringValue(encoding, hex(value.content));
     check(text);
-    return text;
+    return { value: text, encoding };
   } catch {
     return undefined;
   }
@@ -540,8 +544,10 @@ export async function parseCsr(
     checkText(step, 'attributes.unstructuredName', value);
   });
   const parsedAttributes: ParsedCsrAttributes = {
-    ...(challengePassword === undefined ? {} : { challengePassword }),
-    ...(unstructuredName === undefined ? {} : { unstructuredName }),
+    ...(challengePassword === undefined
+      ? {}
+      : { challengePassword: challengePassword.value, challengePasswordEncoding: challengePassword.encoding }),
+    ...(unstructuredName === undefined ? {} : { unstructuredName: unstructuredName.value }),
     other: attributes
       .filter(
         (attribute) =>

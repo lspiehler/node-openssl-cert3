@@ -3,7 +3,7 @@ import { Config } from './config.ts';
 import type { Command, RunResult } from './openssl.ts';
 import {
   CSR_ATTRIBUTE_OIDS,
-  type AttributeEncoding,
+  type ParsedEncoding,
   type Rdn,
   type StringEncoding,
   type Subject,
@@ -46,16 +46,26 @@ export function objectNames(run: Run): ObjectNames {
 export type PlacedName = { path: string; name: Subject } | { path: string; rdn: Rdn };
 
 /**
- * A CSR attribute (challengePassword or unstructuredName), with its path for messages. It takes no encoding of its
- * own, but OpenSSL looks its string type up by its identifier, in the entry names' attributes of that type share
+ * A CSR attribute (challengePassword or unstructuredName), with its path for messages. OpenSSL looks
+ * its string type up by its identifier, in the entry names' attributes of that type share
  */
 export interface CsrAttribute {
   path: string;
   type: string;
   value: string;
+  encoding?: ParsedEncoding | undefined;
 }
 
-const MASKS: Record<AttributeEncoding, string> = { utf8: 'UTF8String', printable: 'PRINTABLESTRING', ia5: 'IA5STRING' };
+/** OpenSSL's names of the string types (asn1_str2tag), as a mask takes them */
+const MASKS: Record<ParsedEncoding, string> = {
+  utf8: 'UTF8String',
+  printable: 'PRINTABLESTRING',
+  ia5: 'IA5STRING',
+  teletex: 'T61STRING',
+  bmp: 'BMPSTRING',
+  universal: 'UNIVERSALSTRING',
+  numeric: 'NUMERICSTRING',
+};
 
 /**
  * The attribute types (by object identifier) whose string type has to be set, because an attribute asks for another
@@ -67,7 +77,7 @@ export function encodingOverrides(
   names: PlacedName[],
   stringEncoding: StringEncoding,
   csrAttributes: CsrAttribute[] = [],
-): Map<string, AttributeEncoding> {
+): Map<string, ParsedEncoding> {
   const placed = names
     .flatMap(
       (placedName) =>
@@ -85,8 +95,8 @@ export function encodingOverrides(
       { type: type === CSR_ATTRIBUTE_OIDS.challengePassword ? 'unstructuredName' : type, value },
       stringEncoding,
     );
-  const overrides = new Map<string, AttributeEncoding>();
-  for (const { attribute } of placed) {
+  const overrides = new Map<string, ParsedEncoding>();
+  for (const attribute of [...placed.map((each) => each.attribute), ...csrAttributes]) {
     if (attribute.encoding !== undefined && attribute.encoding !== natural(attribute)) {
       overrides.set(attributeOid(attribute.type), attribute.encoding);
     }
@@ -101,13 +111,19 @@ export function encodingOverrides(
     );
   };
   // a CSR's attributes first: names that were given one encoding could still be refused for them
-  for (const { path, type, value } of csrAttributes) {
+  for (const { path, type, value, encoding } of csrAttributes) {
     const fix = `leave encoding out of every ${type} in the subject and the extensions`;
-    refuseConflict(path, type, natural({ type, value }), fix);
+    refuseConflict(path, type, encoding ?? natural({ type, value }), fix);
   }
   for (const { path, attribute } of placed) {
     const wanted = attribute.encoding ?? natural(attribute);
-    refuseConflict(path, attribute.type, wanted, 'give them all the same encoding');
+    const oid = attributeOid(attribute.type);
+    // only the challenge password has an encoding of its own
+    const asks = csrAttributes.some(({ type, encoding }) => encoding !== undefined && attributeOid(type) === oid);
+    const fix = asks
+      ? `leave attributes.challengePasswordEncoding out, and encoding out of every ${attribute.type} in the subject and the extensions`
+      : 'give them all the same encoding';
+    refuseConflict(path, attribute.type, wanted, fix);
   }
   return overrides;
 }
@@ -123,7 +139,7 @@ export interface PendingConfig {
 }
 
 export function pendingConfig(
-  overrides: Map<string, AttributeEncoding>,
+  overrides: Map<string, ParsedEncoding>,
   declare: string[],
   objects: ObjectNames,
 ): PendingConfig {
@@ -144,7 +160,7 @@ export function pendingConfig(
  */
 async function writeStrings(
   config: Config,
-  overrides: Map<string, AttributeEncoding>,
+  overrides: Map<string, ParsedEncoding>,
   declare: string[],
   objects: ObjectNames,
 ): Promise<void> {

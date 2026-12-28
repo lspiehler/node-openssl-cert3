@@ -20,7 +20,8 @@ function writeNotice(config: Config, notice: UserNotice): string {
   const section = config.unique('notice');
   const lines = config.section(section);
   if (notice.explicitText !== undefined) {
-    // always with a type: OpenSSL would read 'BMP:' at the start of the caller's own text as one
+    // always with a type: OpenSSL would read 'BMP:' at the start of the caller's own text as one. One asked for as a
+    // BMPString isn't written here (extensions.ts hasBmpNotice)
     const type = notice.encoding === 'visible' ? 'VISIBLE' : 'UTF8';
     lines.push(`explicitText = ${quote(`${type}:${notice.explicitText}`)}`);
   }

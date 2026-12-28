@@ -212,8 +212,9 @@ const { csr, recipe } = await openssl.csr.create({
 - **Extensions** - `subjectAltName` (`dns`, `ip`, `email`, `uri`, `registeredId`, `dirName` and `otherName` names),
   `keyUsage`, `extendedKeyUsage`, `basicConstraints`, `subjectKeyIdentifier`, `certificatePolicies`,
   `crlDistributionPoints`, `authorityInfoAccess`, `tlsFeature`, for a CA `nameConstraints`, `policyConstraints` and
-  `inhibitAnyPolicy`, in certificates `authorityKeyIdentifier`, and any other as `{ oid, critical, der }` with `der` the
-  extnValue's content in hex. Leaving `critical` out keeps the default: subjectAltName is critical on an empty subject,
+  `inhibitAnyPolicy`, in certificates `authorityKeyIdentifier`, Microsoft's `microsoftTemplateInformation`,
+  `microsoftTemplateName`, `microsoftApplicationPolicies` and `microsoftSid`, `ocspNoCheck`,
+  `signedCertificateTimestamps`, and any other as `{ oid, critical, der }` with `der` the extnValue's content in hex. Leaving `critical` out keeps the default: subjectAltName is critical on an empty subject,
   basicConstraints for a CA, keyUsage and the three CA constraints always.
 - **Raw forms** - What a parse result gives raw is issued byte for byte where OpenSSL's config can write it
   ([ADR 0007](docs/adr/0007-raw-forms.md)). A named extension can be given as `{ oid, critical, der }` too, and a
@@ -223,9 +224,11 @@ const { csr, recipe } = await openssl.csr.create({
   `{ type, der }` and a general name given as `{ type: 'raw', der }` are refused, with the fix: give the typed form, or
   the whole extension as `{ oid, critical, der }`. In a CRL only the typed form is offered, since
   issuingDistributionPoint and freshestCRL can't be given as der; what has no typed form there can't be issued in a CRL.
-- **Attributes** - `challengePassword` (a secret, at most 255 characters) and `unstructuredName`, written as
-  PrintableString or UTF8String as `stringEncoding` decides. A name in the CSR with an attribute of the same type
-  (1.2.840.113549.1.9.7 or `unstructuredName`) whose `encoding` would change that is refused.
+- **Attributes** - `challengePassword` (a secret, at most 16,384 bytes as UTF-8) and `unstructuredName`, written as
+  PrintableString or UTF8String as `stringEncoding` decides. `challengePasswordEncoding` asks for another string type for
+  the password: `'utf8'`, `'printable'`, `'ia5'`, `'teletex'`, `'bmp'`, `'universal'` or `'numeric'`. A name in the CSR
+  with an attribute of the same type (1.2.840.113549.1.9.7 or `unstructuredName`) that would come out in another string
+  type is refused.
 - **Signature** - `signature: { hash, padding }`, both optional. Left out, RSA and EC keys sign with sha256, whatever
   the curve.
   - `hash` is `sha256`, `sha384` or `sha512`, for RSA and EC keys. Other keys (Ed25519, Ed448, ML-DSA, SLH-DSA) sign
@@ -371,9 +374,9 @@ const { csr: request } = await openssl.csr.parse(csr); // a secret: it can hold 
 - **The recipe** - The openssl command that read the input, with the input as a placeholder, since it can hold a private
   key or a challenge password. Nothing is written to a file
 - **The result** - A `ParsedCertificate` or `ParsedCsr`. `findExtension` finds an extension in it, typed or raw. Each
-  part is typed only when it passes its check and writing it back gives the bytes that were sent. Otherwise the smallest
+  part is typed only when it passes its check and writing it back gives the bytes that were sent. Text in a subject, an issuer or a CSR attribute is typed too when its length or tag is written longer than DER allows, and is signed again in DER. An `unstructuredName`, and a challenge password with characters its string type doesn't allow, are signed again in the string type `csr.create` chooses. Otherwise the smallest
   part that holds it comes back raw, as sent: an otherName value as `{ der }`, a general name as `{ type: 'raw', der }`,
-  a name value as `{ type, der }`, or the whole extension as `{ oid, critical, der }`. A time or version not written as
+  a name value as `{ type, der }`, or the whole extension as `{ oid, critical, der }`. A path length without `ca: true` and a usage, policy or TLS feature listed twice are typed, but signing refuses them as options, so sign a result again as the next point says. A time or version not written as
   signing writes it is kept as sent beside its value.
 - **Signing it again** - `signOptionsFrom` and `csrOptionsFrom` turn a result into options. A certificate gets a new
   random serial number unless you add `serialNumber: parsed.serialNumber`, and a negative or zero one can't be kept. An
@@ -415,6 +418,7 @@ beside them (`EXTENDED_KEY_USAGES`, `EXTENSION_ORDER`, `SUBJECT_TYPES`) new entr
 - `Extension`, `ParsedExtension`, `ExtensionName` and `CrlExtension`
 - `GeneralName`, `ParsedGeneralName` and `OtherNameValue`
 - `SubjectType`, `ExtendedKeyUsage` and `TlsFeature`
+- The string types an `encoding` names, such as that of a policy's `userNotice`
 
 A new member is not a breaking change here. Give a `switch` over one of them a `default` case. What a parse result gives
 as `other` or raw today can get a name the same way. An option type can also get a new optional field, and what is
