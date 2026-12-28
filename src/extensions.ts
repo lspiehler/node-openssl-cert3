@@ -115,7 +115,7 @@ export function writeExtensions(
       case 'inhibitAnyPolicy':
         lines.push(`inhibitAnyPolicy = ${critical}${extension.skipCerts}`);
         return;
-      // OpenSSL's config has no syntax of its own for these, so they are written as der
+      // OpenSSL's config has no syntax of its own for these but noCheck, so all are written as der (ADR 0009)
       case 'microsoftTemplateName':
       case 'microsoftTemplateInformation':
       case 'microsoftApplicationPolicies':

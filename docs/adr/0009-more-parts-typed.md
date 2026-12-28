@@ -11,7 +11,8 @@ of up to 16,384 bytes. cert3 issues through OpenSSL's config, which has its own 
 ## Decision
 
 1. **The six extensions are written as der**: `oid = critical,DER:...`, as a custom extension is (ADR 0007 decision 1).
-   OpenSSL 3.5's config has no syntax for them. The der comes from `extensionValue` (`src/encode.ts`), the function the
+   OpenSSL 3.5's config has a syntax only for OCSP no-check (`noCheck = ignored`), which is written as der like the others
+   to keep one way for all six. The der comes from `extensionValue` (`src/encode.ts`), the function the
    reader writes a typed form with to compare it with the bytes read, so what is issued reads back typed.
 2. **Policies with a notice in a BMPString are written as der too**, the whole extension. The config takes
    `explicitText = BMP:text`, but OpenSSL 3.5 then puts the text's UTF-8 octets in the BMPString as they are, so `hé`

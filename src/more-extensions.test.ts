@@ -137,6 +137,36 @@ const CASES: [Named, string][] = [
       ),
     ),
   ],
+  // one anywhere in the list takes the whole extension to der
+  [
+    {
+      name: 'certificatePolicies',
+      critical: false,
+      policies: [
+        { oid: '1.2.3' },
+        {
+          oid: '1.2.4',
+          qualifiers: [
+            { userNotice: { explicitText: 'é', encoding: 'utf8' } },
+            { userNotice: { explicitText: 'é', encoding: 'bmp' } },
+          ],
+        },
+      ],
+    },
+    tlv(
+      '30',
+      tlv('30', '06022a03'),
+      tlv(
+        '30',
+        '06022a04',
+        tlv(
+          '30',
+          tlv('30', '06082b06010505070202', tlv('30', '0c02c3a9')),
+          tlv('30', '06082b06010505070202', tlv('30', '1e0200e9')),
+        ),
+      ),
+    ),
+  ],
 ];
 
 describe('more named extensions', () => {

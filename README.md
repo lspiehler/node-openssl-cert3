@@ -374,9 +374,9 @@ const { csr: request } = await openssl.csr.parse(csr); // a secret: it can hold 
 - **The recipe** - The openssl command that read the input, with the input as a placeholder, since it can hold a private
   key or a challenge password. Nothing is written to a file
 - **The result** - A `ParsedCertificate` or `ParsedCsr`. `findExtension` finds an extension in it, typed or raw. Each
-  part is typed only when it passes its check and writing it back gives the bytes that were sent. Otherwise the smallest
+  part is typed only when writing it back gives the bytes that were sent, apart from text in a subject or a CSR attribute whose length or tag is written longer than DER allows, which is signed again in DER. Otherwise the smallest
   part that holds it comes back raw, as sent: an otherName value as `{ der }`, a general name as `{ type: 'raw', der }`,
-  a name value as `{ type, der }`, or the whole extension as `{ oid, critical, der }`. A time or version not written as
+  a name value as `{ type, der }`, or the whole extension as `{ oid, critical, der }`. A path length without `ca: true` and a usage, policy or TLS feature listed twice are typed, but signing refuses them as options, so sign a result again as the next point says. A time or version not written as
   signing writes it is kept as sent beside its value.
 - **Signing it again** - `signOptionsFrom` and `csrOptionsFrom` turn a result into options. A certificate gets a new
   random serial number unless you add `serialNumber: parsed.serialNumber`, and a negative or zero one can't be kept. An
@@ -418,6 +418,7 @@ beside them (`EXTENDED_KEY_USAGES`, `EXTENSION_ORDER`, `SUBJECT_TYPES`) new entr
 - `Extension`, `ParsedExtension`, `ExtensionName` and `CrlExtension`
 - `GeneralName`, `ParsedGeneralName` and `OtherNameValue`
 - `SubjectType`, `ExtendedKeyUsage` and `TlsFeature`
+- The string types an `encoding` names, such as that of a policy's `userNotice`
 
 A new member is not a breaking change here. Give a `switch` over one of them a `default` case. What a parse result gives
 as `other` or raw today can get a name the same way. An option type can also get a new optional field, and what is
