@@ -52,6 +52,6 @@
     "typescript-eslint": "8.71.0"
   },
   "dependencies": {
-    "node-pki-schema": "github:lspiehler/node-pki-schema#f03bb27471b84a9a0228dd0057bcca9eb1f0ae0e"
+    "node-pki-schema": "0.4.0"
   }
 }

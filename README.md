@@ -374,7 +374,7 @@ const { csr: request } = await openssl.csr.parse(csr); // a secret: it can hold 
 - **The recipe** - The openssl command that read the input, with the input as a placeholder, since it can hold a private
   key or a challenge password. Nothing is written to a file
 - **The result** - A `ParsedCertificate` or `ParsedCsr`. `findExtension` finds an extension in it, typed or raw. Each
-  part is typed only when writing it back gives the bytes that were sent, apart from text in a subject or a CSR attribute whose length or tag is written longer than DER allows, which is signed again in DER. Otherwise the smallest
+  part is typed only when it passes its check and writing it back gives the bytes that were sent. Text in a subject, an issuer or a CSR attribute is typed too when its length or tag is written longer than DER allows, and is signed again in DER. An `unstructuredName`, and a challenge password with characters its string type doesn't allow, are signed again in the string type `csr.create` chooses. Otherwise the smallest
   part that holds it comes back raw, as sent: an otherName value as `{ der }`, a general name as `{ type: 'raw', der }`,
   a name value as `{ type, der }`, or the whole extension as `{ oid, critical, der }`. A path length without `ca: true` and a usage, policy or TLS feature listed twice are typed, but signing refuses them as options, so sign a result again as the next point says. A time or version not written as
   signing writes it is kept as sent beside its value.
