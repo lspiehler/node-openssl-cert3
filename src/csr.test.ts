@@ -422,6 +422,71 @@ describe('csr.create: attributes, hash and recipe', () => {
     assert.equal((await openssl.csr.create(options)).recipe.steps[0]?.env.OPENSSL_WIN32_UTF8, undefined);
   });
 
+  // [the encoding, a password only it or a wider type holds, its tag, its content]
+  const ENCODED = [
+    ['utf8', 'é😀', 0x0c, Buffer.from('é😀')],
+    ['printable', 'Plain 12', 0x13, Buffer.from('Plain 12')],
+    ['ia5', 'a_b@c $x "q" \\', 0x16, Buffer.from('a_b@c $x "q" \\')],
+    ['teletex', 'é\u00ff', 0x14, Buffer.from('e9ff', 'hex')],
+    ['bmp', 'é漢', 0x1e, Buffer.from('00e96f22', 'hex')],
+    ['universal', 'é😀', 0x1c, Buffer.from('000000e90001f600', 'hex')],
+    ['numeric', '12 34', 0x12, Buffer.from('12 34')],
+  ] as const;
+
+  test('writes the challenge password in the string type asked for, and reads it back so', async () => {
+    for (const [challengePasswordEncoding, challengePassword, tag, content] of ENCODED) {
+      for (const stringEncoding of ['default', 'printableWherePossible'] as const) {
+        const attributes = { challengePassword, challengePasswordEncoding };
+        const { info, csr } = await create({
+          attributes: { ...attributes, unstructuredName: 'unit 7' },
+          stringEncoding,
+        });
+        const value = attributesOf(info).get(CHALLENGE_PASSWORD)?.[0];
+        assert.equal(value?.tag, tag, challengePasswordEncoding);
+        assert.equal(value.content.toString('hex'), content.toString('hex'), challengePasswordEncoding);
+        // the other attribute keeps the type stringEncoding gives it
+        const own = stringEncoding === 'default' ? TAG.UTF8 : TAG.PRINTABLE;
+        assert.equal(attributesOf(info).get(UNSTRUCTURED_NAME)?.[0]?.tag, own);
+        const parsed = (await openssl.csr.parse(csr)).csr.attributes;
+        assert.deepEqual(parsed, { ...attributes, unstructuredName: 'unit 7', other: [] });
+      }
+    }
+    // the longest one, in the type that takes the most octets for it
+    const challengePassword = 'x'.repeat(16384);
+    const { csr } = await create({ attributes: { challengePassword, challengePasswordEncoding: 'universal' } });
+    const { attributes } = (await openssl.csr.parse(csr)).csr;
+    assert.ok(attributes.challengePassword === challengePassword);
+    assert.equal(attributes.challengePasswordEncoding, 'universal');
+  });
+
+  test('refuses a string type that cannot hold the challenge password, or that a name of its type is not in', async () => {
+    const subject: Subject = [[{ type: 'commonName', value: 'x' }]];
+    await rejectsWith(
+      { subject, attributes: { challengePassword: 'a_b', challengePasswordEncoding: 'printable' } },
+      /attributes\.challengePassword has characters its encoding printable can't hold; use challengePasswordEncoding utf8/,
+    );
+    await rejectsWith(
+      { subject, attributes: { challengePasswordEncoding: 'utf8' } },
+      /challengePasswordEncoding applies to challengePassword/,
+    );
+    for (const encoding of [undefined, 'utf8', 'printable'] as const) {
+      const named: Subject = [[{ type: CHALLENGE_PASSWORD, value: 'x', ...(encoding && { encoding }) }]];
+      await rejectsWith(
+        { subject: named, attributes: { challengePassword: 'x', challengePasswordEncoding: 'ia5' } },
+        new RegExp(
+          `subject\\[0\\]\\[0\\] would be written as ${encoding ?? 'utf8'}, but another .* asks for ia5; .* so leave attributes\\.challengePasswordEncoding out, and encoding out of every .* in the subject and the extensions$`,
+        ),
+      );
+    }
+    // a name in the same type is no conflict
+    const same: Subject = [[{ type: CHALLENGE_PASSWORD, value: 'x', encoding: 'ia5' }]];
+    const { info } = await create({
+      subject: same,
+      attributes: { challengePassword: 'x', challengePasswordEncoding: 'ia5' },
+    });
+    assert.equal(attributesOf(info).get(CHALLENGE_PASSWORD)?.[0]?.tag, 0x16);
+  });
+
   test('refuses attributes on an empty subject', async () => {
     await rejectsWith(
       { subject: [], attributes: { challengePassword: 'x' } },
@@ -604,8 +669,8 @@ describe('csr.create: edge cases', () => {
       /"1\.3\.6\.1\.5\.5\.7\.3\.1" is listed twice/,
     );
     await rejectsWith(
-      { subject: [[{ type: 'commonName', value: 'x' }]], attributes: { challengePassword: 'x'.repeat(256) } },
-      /longer than 255 characters/,
+      { subject: [[{ type: 'commonName', value: 'x' }]], attributes: { challengePassword: 'x'.repeat(16385) } },
+      /longer than 16384 bytes as UTF-8/,
     );
   });
 
@@ -750,7 +815,7 @@ describe('csr.create: edge cases', () => {
     const name: Subject = [[{ type: CHALLENGE_PASSWORD, value: 'x', encoding: 'ia5' }]];
     for (const [attributes, message] of [
       [{ challengePassword: '' }, /attributes\.challengePassword must be a non-empty string/],
-      [{ challengePassword: 'x'.repeat(256) }, /attributes\.challengePassword is longer than 255 characters/],
+      [{ challengePassword: 'x'.repeat(16385) }, /attributes\.challengePassword is longer than 16384 bytes/],
       [{ challengePassword: 'x', unstructuredName: '' }, /attributes\.unstructuredName must be/],
     ] as const) {
       await rejectsWith({ subject: name, attributes }, message);
@@ -828,9 +893,9 @@ describe('csr.create: edge cases', () => {
         key: { pem: pair.privateKey },
         subject: [[{ type: 'commonName', value: 'x' }]],
         signature: { hash: 'sha256' },
-        attributes: { challengePassword: 'x'.repeat(256) },
+        attributes: { challengePassword: 'x'.repeat(16385) },
       },
-      /longer than 255 characters/,
+      /longer than 16384 bytes/,
     );
   });
 
@@ -873,11 +938,15 @@ describe('csr.create: edge cases', () => {
     }
   });
 
-  test('counts the challenge password in characters, not UTF-16 units', async () => {
-    await create({ attributes: { challengePassword: '😀'.repeat(255) } });
+  test('takes a challenge password of up to 16384 bytes as UTF-8, as it is', async () => {
+    for (const challengePassword of ['x'.repeat(16384), '😀'.repeat(4096), '$\\"#'.repeat(4096)]) {
+      const { info } = await create({ attributes: { challengePassword } });
+      const value = attributesOf(info).get(CHALLENGE_PASSWORD)?.[0];
+      assert.ok(value?.content.equals(Buffer.from(challengePassword)));
+    }
     await rejectsWith(
-      { subject: [[{ type: 'commonName', value: 'x' }]], attributes: { challengePassword: '😀'.repeat(256) } },
-      /longer than 255 characters/,
+      { subject: [[{ type: 'commonName', value: 'x' }]], attributes: { challengePassword: `${'😀'.repeat(4096)}x` } },
+      /longer than 16384 bytes/,
     );
   });
 

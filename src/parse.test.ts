@@ -322,7 +322,16 @@ describe('certificate.parse: what cert3 issues', () => {
     const { certificate: parsed } = await openssl.certificate.parse(issued.certificate);
     assert.deepEqual(parsed.subject, subject);
     // signing writes no authorityKeyIdentifier where none is listed
-    assert.deepEqual(parsed.extensions, extensions);
+    assert.deepEqual(parsed.extensions, [
+      {
+        name: 'microsoftTemplateInformation',
+        critical: false,
+        template: '1.3.6.1.4.1.311.21.8.1.2.3',
+        majorVersion: 100,
+        minorVersion: 4,
+      },
+      ...extensions.slice(1),
+    ]);
   });
 });
 
@@ -342,9 +351,9 @@ describe('certificate.parse: typed or raw, as node-pki-schema ADR 0003 decision 
         tlv('30', tlv('30', tlv('a0', tlv('a1', tlv('30', '0603550403', tlv('0c', '61')))))),
       ],
       [
-        'a notice in a BMPString',
+        'a notice in a BMPString with half a surrogate pair',
         '0603551d20',
-        tlv('30', tlv('30', '0603290101', tlv('30', tlv('30', '06082b06010505070202', tlv('30', tlv('1e', '0061')))))),
+        tlv('30', tlv('30', '0603290101', tlv('30', tlv('30', '06082b06010505070202', tlv('30', tlv('1e', 'd800')))))),
       ],
       [
         'a name constraint with a minimum',
@@ -550,6 +559,35 @@ describe('csr.parse', () => {
     result = await parsed([attribute(P9, request('first.example')), attribute(P9, request('second.example'))]);
     assert.deepEqual(names(result), dns('first.example'));
     assert.equal(result.attributes.other.length, 1);
+  });
+
+  test('a challenge password with its string type, characters the type does not allow included', async () => {
+    for (const [value, challengePassword, challengePasswordEncoding, again] of [
+      [tlv('13', ascii('Az 09')), 'Az 09', 'printable', true],
+      [tlv('13', ascii('a_b')), 'a_b', 'printable', false],
+      [tlv('16', ascii('a_b')), 'a_b', 'ia5', true],
+      [tlv('1e', '00e96f22'), 'é漢', 'bmp', true],
+      [tlv('14', 'e9'), 'é', 'teletex', true],
+      [tlv('0c', utf8('x'.repeat(16384))), 'x'.repeat(16384), 'utf8', true],
+    ] as const) {
+      const result = await parsed([attribute(CP, value)]);
+      assert.deepEqual(result.attributes, { challengePassword, challengePasswordEncoding, other: [] });
+      const options = csrOptionsFrom({ ...result, subject: [[{ type: 'commonName', value: 'x', encoding: 'utf8' }]] });
+      const made = await openssl.csr.create({ key: { pem: leafKey }, ...options });
+      const { attributes } = (await openssl.csr.parse(made.csr)).csr;
+      assert.equal(attributes.challengePassword, challengePassword);
+      assert.equal(attributes.challengePasswordEncoding, again ? challengePasswordEncoding : 'utf8');
+    }
+    // too long, empty and sent in pieces: as sent, in other
+    for (const value of [
+      tlv('0c', utf8('x'.repeat(16385))),
+      tlv('13', ''),
+      tlv('2c', tlv('0c', '61')),
+      tlv('13', '610a'),
+    ]) {
+      const result = await parsed([attribute(CP, value)]);
+      assert.deepEqual(result.attributes, { other: [{ oid: '1.2.840.113549.1.9.7', values: [value] }] });
+    }
   });
 
   test('a challenge password as text only once, with one value of a string type its check takes', async () => {

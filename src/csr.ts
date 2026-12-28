@@ -1,7 +1,15 @@
-import { CSR_ATTRIBUTE_OIDS, checkKeyReference, type CreateCsrOptions, type Subject } from 'node-pki-schema';
 import {
+  CSR_ATTRIBUTE_OIDS,
+  checkKeyReference,
+  type CreateCsrOptions,
+  type ParsedEncoding,
+  type Subject,
+} from 'node-pki-schema';
+import {
+  CSR_ATTRIBUTE_OPTIONS,
   CSR_OPTIONS,
   checkChallengePassword,
+  checkChallengePasswordEncoding,
   checkContent,
   checkFields,
   checkSignatureOptions,
@@ -78,11 +86,14 @@ type Attributes = NonNullable<CreateCsrOptions['attributes']>;
 
 /** The attributes, each checked by itself before what only OpenSSL's config can't write is refused */
 function checkAttributes(step: string, given: unknown, subject: Subject): Attributes {
-  const { challengePassword, unstructuredName } = checkFields(step, 'attributes', given === undefined ? {} : given, [
-    'challengePassword',
-    'unstructuredName',
-  ]);
+  const { challengePassword, challengePasswordEncoding, unstructuredName } = checkFields(
+    step,
+    'attributes',
+    given === undefined ? {} : given,
+    CSR_ATTRIBUTE_OPTIONS,
+  );
   if (challengePassword !== undefined) checkChallengePassword(step, challengePassword);
+  checkChallengePasswordEncoding(step, challengePassword, challengePasswordEncoding);
   if (unstructuredName !== undefined) checkText(step, 'attributes.unstructuredName', unstructuredName);
   if (subject.length === 0 && (challengePassword !== undefined || unstructuredName !== undefined)) {
     // with -subj, OpenSSL's req reads no attributes from the config
@@ -94,17 +105,25 @@ function checkAttributes(step: string, given: unknown, subject: Subject): Attrib
   }
   return {
     ...(challengePassword === undefined ? {} : { challengePassword }),
+    ...(challengePasswordEncoding === undefined ? {} : { challengePasswordEncoding }),
     ...(unstructuredName === undefined ? {} : { unstructuredName }),
   };
 }
 
 /** The attributes given, for the check of their string types */
-function csrAttributes({ challengePassword, unstructuredName }: Attributes): CsrAttribute[] {
-  const given: [path: string, type: string, value: string | undefined][] = [
-    ['attributes.challengePassword', CSR_ATTRIBUTE_OIDS.challengePassword, challengePassword],
+function csrAttributes({ challengePassword, challengePasswordEncoding, unstructuredName }: Attributes): CsrAttribute[] {
+  const given: [path: string, type: string, value: string | undefined, encoding?: ParsedEncoding][] = [
+    [
+      'attributes.challengePassword',
+      CSR_ATTRIBUTE_OIDS.challengePassword,
+      challengePassword,
+      challengePasswordEncoding,
+    ],
     ['attributes.unstructuredName', 'unstructuredName', unstructuredName],
   ];
-  return given.flatMap(([path, type, value]) => (value === undefined ? [] : [{ path, type, value }]));
+  return given.flatMap(([path, type, value, encoding]) =>
+    value === undefined ? [] : [{ path, type, value, encoding }],
+  );
 }
 
 /** Writes the attributes section; the config reads the challenge password from the environment */

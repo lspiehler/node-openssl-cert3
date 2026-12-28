@@ -7,6 +7,7 @@ import {
   CRL_REASONS,
   EXTENDED_KEY_USAGE_OIDS,
   KEY_USAGES,
+  OTHER_NAME_OIDS,
   SUBJECT_OIDS,
   TLS_FEATURES,
   stringValueDer,
@@ -21,6 +22,7 @@ import {
   type UserNotice,
 } from 'node-pki-schema';
 import { ACCESS_METHOD_OIDS, POLICY_QUALIFIER_OIDS, checkIpRange } from 'node-pki-schema/internal';
+import { writeTimestamps } from './timestamps.ts';
 
 /** A whole element: identifier octet(s) in hex, then the length, then the content */
 export function tlv(identifier: string, content = ''): string {
@@ -79,6 +81,8 @@ export function bitString(bits: number[]): string {
 }
 
 const ascii = (text: string): string => Buffer.from(text, 'latin1').toString('hex');
+const utf8String = (text: string): string => tlv('0c', Buffer.from(text, 'utf8').toString('hex'));
+const bmpString = (text: string): string => tlv('1e', Buffer.from(text, 'utf16le').swap16().toString('hex'));
 // parts as an array, never spread: a list can hold more elements than a call takes arguments
 const sequence = (parts: string[]): string => tlv('30', parts.join(''));
 
@@ -155,34 +159,34 @@ export function generalName(given: ParsedGeneralName): string {
 
 function otherNameValue(value: Extract<ParsedGeneralName, { type: 'otherName' }>['value']): string {
   if ('der' in value) return value.der;
-  if ('utf8' in value) return tlv('0c', Buffer.from(value.utf8, 'utf8').toString('hex'));
+  if ('utf8' in value) return utf8String(value.utf8);
   if ('ia5' in value) return tlv('16', ascii(value.ia5));
   if ('printable' in value) return tlv('13', ascii(value.printable));
-  if ('bmp' in value) return tlv('1e', Buffer.from(value.bmp, 'utf16le').swap16().toString('hex'));
+  if ('bmp' in value) return bmpString(value.bmp);
   if ('octetString' in value) return tlv('04', value.octetString);
   if ('utcTime' in value) return tlv('17', ascii(value.utcTime));
   if ('generalizedTime' in value) return tlv('18', ascii(value.generalizedTime));
   const { identifierValue, assigner } = value.permanentIdentifier;
   return sequence([
-    identifierValue === undefined ? '' : tlv('0c', Buffer.from(identifierValue, 'utf8').toString('hex')),
+    identifierValue === undefined ? '' : utf8String(identifierValue),
     assigner === undefined ? '' : objectIdentifier(assigner),
   ]);
 }
 
 const generalNames = (names: ParsedGeneralName[]): string => names.map(generalName).join('');
 
+const EXPLICIT_TEXT = {
+  utf8: utf8String,
+  visible: (text: string) => tlv('1a', ascii(text)),
+  bmp: bmpString,
+};
+
 function userNotice(notice: UserNotice): string {
   const parts: string[] = [];
   if (notice.organization !== undefined) {
     parts.push(sequence([tlv('16', ascii(notice.organization)), sequence((notice.noticeNumbers ?? []).map(integer))]));
   }
-  if (notice.explicitText !== undefined) {
-    parts.push(
-      notice.encoding === 'visible'
-        ? tlv('1a', ascii(notice.explicitText))
-        : tlv('0c', Buffer.from(notice.explicitText, 'utf8').toString('hex')),
-    );
-  }
+  if (notice.explicitText !== undefined) parts.push(EXPLICIT_TEXT[notice.encoding ?? 'utf8'](notice.explicitText));
   return sequence(parts);
 }
 
@@ -243,6 +247,7 @@ export function extensionValue(extension: ParsedExtension): string {
     case 'authorityKeyIdentifier':
       return sequence([tlv('80', extension.keyIdentifier)]);
     case 'certificatePolicies':
+    case 'microsoftApplicationPolicies':
       return policies(extension.policies);
     case 'crlDistributionPoints':
       return sequence(extension.points.map(point));
@@ -271,5 +276,25 @@ export function extensionValue(extension: ParsedExtension): string {
       ]);
     case 'inhibitAnyPolicy':
       return integer(extension.skipCerts);
+    case 'microsoftTemplateInformation':
+      return sequence([
+        objectIdentifier(extension.template),
+        extension.majorVersion === undefined ? '' : integer(extension.majorVersion),
+        extension.minorVersion === undefined ? '' : integer(extension.minorVersion),
+      ]);
+    case 'microsoftTemplateName':
+      return extension.encoding === 'utf8' ? utf8String(extension.templateName) : bmpString(extension.templateName);
+    case 'microsoftSid':
+      return sequence([
+        generalName({
+          type: 'otherName',
+          oid: OTHER_NAME_OIDS.microsoftSid,
+          value: { octetString: ascii(extension.sid) },
+        }),
+      ]);
+    case 'ocspNoCheck':
+      return tlv('05');
+    case 'signedCertificateTimestamps':
+      return tlv('04', writeTimestamps(extension.timestamps));
   }
 }

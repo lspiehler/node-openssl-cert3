@@ -30,7 +30,8 @@ else from the same config file as CSRs do.
    own string type is not written. A certificate that needs one type written two ways is refused rather than built in
    code. A CSR's challengePassword and unstructuredName attributes share the entry of their type
    (1.2.840.113549.1.9.7 and .2) with names, and the config has no way to give them a string type of their own. So a
-   CSR is refused where a name's `encoding` would change the string type `stringEncoding` gives them.
+   CSR is refused where a name's `encoding` would change the string type `stringEncoding` gives them, or
+   `challengePasswordEncoding` asks for (ADR 0009).
 6. Where OpenSSL can't issue what was asked for, the option is refused: with `ordering: 'asGiven'`,
    `authorityKeyIdentifier` before `subjectKeyIdentifier` is refused. The attributes within one multi-valued RDN are
    the exception: DER requires them sorted, so OpenSSL sorts them and they are issued sorted, not refused.

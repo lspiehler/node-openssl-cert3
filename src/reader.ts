@@ -37,6 +37,7 @@ import {
   withRawStandIns,
 } from 'node-pki-schema/internal';
 import { extensionValue, generalName } from './encode.ts';
+import { readTimestamps } from './timestamps.ts';
 import { isContext, isList, isUniversal, items, readNode, stringContent, take, Unwalkable, type Node } from './tree.ts';
 
 const hex = (bytes: Buffer): string => bytes.toString('hex');
@@ -337,8 +338,10 @@ function readQualifier(node: Node): PolicyQualifier | undefined {
   if (parts.length > 0) {
     const explicit = parts.shift();
     const utf8 = text(explicit, 0x0c, 'utf8');
+    const bmp = text(explicit, 0x1e, 'bmp');
     const visible = isUniversal(explicit, 0x1a) ? explicit.content.toString('latin1') : undefined;
     if (utf8 !== undefined) Object.assign(notice, { explicitText: utf8, encoding: 'utf8' });
+    else if (bmp !== undefined) Object.assign(notice, { explicitText: bmp, encoding: 'bmp' });
     else if (visible !== undefined) Object.assign(notice, { explicitText: visible, encoding: 'visible' });
     else return undefined;
   }
@@ -440,7 +443,8 @@ function typedForm(name: ExtensionName, critical: boolean, value: Node): Typed |
       const keyIdentifier = hex(identifier.content);
       return isKeyIdentifier(keyIdentifier) ? { name, critical, keyIdentifier } : undefined;
     }
-    case 'certificatePolicies': {
+    case 'certificatePolicies':
+    case 'microsoftApplicationPolicies': {
       const policies = each(value, readPolicy);
       return policies === undefined ? undefined : { name, critical, policies };
     }
@@ -493,6 +497,45 @@ function typedForm(name: ExtensionName, critical: boolean, value: Node): Typed |
     }
     case 'inhibitAnyPolicy':
       return mapDefined(integerValue(value), (skipCerts) => ({ name, critical, skipCerts }));
+    case 'microsoftTemplateInformation': {
+      if (!isUniversal(value, 16, true)) return undefined;
+      const [type, major, minor, ...rest] = value.children;
+      const template = objectIdentifier(type);
+      const majorVersion = integerValue(major);
+      const minorVersion = integerValue(minor);
+      if (template === undefined || rest.length > 0) return undefined;
+      // writing it again leaves out a version that couldn't be read, so such a value comes out raw
+      return {
+        name,
+        critical,
+        template,
+        ...(majorVersion === undefined ? {} : { majorVersion }),
+        ...(minorVersion === undefined ? {} : { minorVersion }),
+      };
+    }
+    case 'microsoftTemplateName': {
+      const bmp = text(value, 0x1e, 'bmp');
+      if (bmp !== undefined) return { name, critical, templateName: bmp, encoding: 'bmp' };
+      return mapDefined(text(value, 0x0c, 'utf8'), (templateName) => ({
+        name,
+        critical,
+        templateName,
+        encoding: 'utf8',
+      }));
+    }
+    case 'microsoftSid': {
+      // a GeneralNames of one otherName, whose value is an OCTET STRING of the SID's text
+      const [first, ...rest] = isUniversal(value, 16, true) ? value.children : [];
+      if (first === undefined || rest.length > 0) return undefined;
+      const [found] = nameCandidates(first);
+      if (found?.type !== 'otherName' || found.oid !== OTHER_NAME_OIDS.microsoftSid) return undefined;
+      if (!('octetString' in found.value)) return undefined;
+      return { name, critical, sid: Buffer.from(found.value.octetString, 'hex').toString('latin1') };
+    }
+    case 'ocspNoCheck':
+      return isUniversal(value, 5) ? { name, critical } : undefined;
+    case 'signedCertificateTimestamps':
+      return isUniversal(value, 4) ? { name, critical, timestamps: readTimestamps(hex(value.content)) } : undefined;
   }
 }
 
@@ -521,7 +564,7 @@ export function readExtension(oid: string, critical: boolean, content: Buffer): 
     checkExtension('parse', 'extension', signingExtension(withRawStandIns(typed), 'extension'));
     return extensionValue(typed) === raw.der ? { raw, typed: { extension: typed, value } } : { raw };
   } catch {
-    // a part that isn't elements (Unwalkable), fails its check (Refusal) or can't be written (RangeError)
+    // a part that isn't elements (Unwalkable), fails its check (Refusal), or can't be read or written (RangeError)
     return { raw };
   }
 }
