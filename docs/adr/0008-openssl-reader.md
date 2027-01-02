@@ -78,7 +78,7 @@ smallest part that holds it is raw, as sent. cert3 is the OpenSSL half.
    `readTime`, `readVersion`, `serialText`, `ipText`, `modulusBits`, `signatureAlgorithmFrom`,
    `publicKeyAlgorithmFrom`). cert3 decodes only object identifiers and small integers itself, by the rules of
    OpenSSL's `c2i` functions, in time in proportion to their length. An RSA or RSA-PSS key's size comes from Node's own
-   OpenSSL (`createPublicKey`, its `modulusLength`), and a key it can't load, or whose modulus is zero, has no size
+   OpenSSL (`createPublicKey`, the modulus it exports, see `src/rsa-modulus.ts`), and a key it can't load, or whose modulus is zero, has no size
    and is `other`, as the schema's ADR 0003 decision 8 says. Nothing from node-pki-signer's decoders is used, so the differential stays two
    readers.
 4. **Typed or raw is decided by writing it back.** `src/encode.ts` writes each typed form by the schema's DER table,

@@ -46,6 +46,7 @@ import {
   type ExtensionElement,
   type ReadExtension,
 } from './reader.ts';
+import { rsaModulusBits } from './rsa-modulus.ts';
 import { isContext, isList, isUniversal, items, readNode, stringContent, Unwalkable, type Node } from './tree.ts';
 
 type Run = (step: string, command: Command) => Promise<RunResult>;
@@ -165,7 +166,7 @@ function signatureAlgorithm(node: Node | undefined): ParsedSignatureAlgorithm | 
  * size is the modulus length Node's OpenSSL loads; a key it can't load has no size, so it is 'other'.
  */
 function publicKey(node: Node | undefined): ParsedPublicKey | undefined {
-  const [algorithm] = isUniversal(node, 16, true) ? node.children : [];
+  const [algorithm, bitString] = isUniversal(node, 16, true) ? node.children : [];
   const [type, parameters] = isUniversal(algorithm, 16, true) ? algorithm.children : [];
   const oid = objectIdentifier(type);
   if (node === undefined || oid === undefined) return undefined;
@@ -174,9 +175,11 @@ function publicKey(node: Node | undefined): ParsedPublicKey | undefined {
   const curve = objectIdentifier(parameters);
   if (curve !== undefined) details.curve = curve;
   try {
-    const bits = createPublicKey({ key: node.bytes, format: 'der', type: 'spki' }).asymmetricKeyDetails?.modulusLength;
+    const key = createPublicKey({ key: node.bytes, format: 'der', type: 'spki' });
+    const isRsa = key.asymmetricKeyType === 'rsa' || key.asymmetricKeyType === 'rsa-pss';
+    const bits = isRsa && bitString !== undefined ? rsaModulusBits(key, bitString.bytes) : 0;
     // a modulus of zero has no size: the key is 'other', as node-pki-schema ADR 0003 decision 8 says
-    if (bits !== undefined && bits > 0) details.bits = bits;
+    if (bits > 0) details.bits = bits;
   } catch {
     // a key Node's OpenSSL can't load: no size, and an RSA key is then 'other'
   }
