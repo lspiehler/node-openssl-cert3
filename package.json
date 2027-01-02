@@ -1,6 +1,6 @@
 {
   "name": "node-openssl-cert3",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "OpenSSL-native X.509 toolkit for Node.js: X.509-shaped options, typed errors and replayable recipes (successor to node-openssl-cert2)",
   "type": "module",
   "exports": {

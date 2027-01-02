@@ -3,6 +3,12 @@
 Before 1.0 a minor release can hold breaking changes, and they are marked here. The README says which unions grow
 without that being a breaking change.
 
+## 0.3.1, unreleased
+
+- Parsing a certificate or CSR takes time in proportion to its size, whatever RSA key it holds. Before, a very
+  long public exponent kept the process busy, as the key's size came from node:crypto's `asymmetricKeyDetails`, whose
+  time grows with the square of the exponent's length
+
 ## 0.3.0, 2026-12-28
 
 - With node-pki-schema 0.4.0, whose changelog has the whole list. Its two new types, `SignedCertificateTimestamp` and
